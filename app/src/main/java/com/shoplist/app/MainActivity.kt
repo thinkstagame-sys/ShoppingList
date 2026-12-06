@@ -1,5 +1,6 @@
 package com.shoplist.app
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
 import android.widget.Toast
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -30,12 +33,15 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -52,7 +58,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import java.util.UUID
 
 private const val PREFIX = "shoplist://join/"
-private const val CREDIT = "Made by Rahmonovic"
 
 // ---- Look & feel (matches the app icon) ----
 private val BrandBlue = Color(0xFF1565FF)
@@ -104,6 +109,10 @@ class ListRepo(listId: String) {
 }
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(Lang.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -114,14 +123,18 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun App(prefs: SharedPreferences) {
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     var ready by remember { mutableStateOf(Firebase.auth.currentUser != null) }
     var failed by remember { mutableStateOf(false) }
     var listId by remember { mutableStateOf(prefs.getString("listId", null)) }
+    // The last list the user left: kept so they can go back to it after leaving by mistake.
+    var previousId by remember { mutableStateOf(prefs.getString("prevListId", null)) }
 
     LaunchedEffect(Unit) {
-        delay(2300)
-        showSplash = false
+        if (showSplash) {
+            delay(2300)
+            showSplash = false
+        }
     }
 
     // Silent anonymous sign-in: the user never sees a login.
@@ -133,9 +146,31 @@ fun App(prefs: SharedPreferences) {
         }
     }
 
-    val saveId: (String?) -> Unit = { id ->
+    // New list created on this phone: the remembered previous list is kept.
+    val createList: (String) -> Unit = { id ->
         prefs.edit().putString("listId", id).apply()
         listId = id
+    }
+    // New QR code scanned: it replaces the remembered one, which is forgotten.
+    val joinScanned: (String) -> Unit = { id ->
+        prefs.edit().putString("listId", id).remove("prevListId").apply()
+        previousId = null
+        listId = id
+    }
+    // Go back to the list that was left.
+    val returnToPrevious: () -> Unit = {
+        val prev = previousId
+        if (prev != null) {
+            prefs.edit().putString("listId", prev).remove("prevListId").apply()
+            previousId = null
+            listId = prev
+        }
+    }
+    // Leaving a list remembers it as the previous one.
+    val leaveList: (String) -> Unit = { id ->
+        prefs.edit().remove("listId").putString("prevListId", id).apply()
+        previousId = id
+        listId = null
     }
 
     val current = listId
@@ -144,12 +179,39 @@ fun App(prefs: SharedPreferences) {
             showSplash -> SplashScreen()
             !ready -> Box(Modifier.fillMaxSize(), Alignment.Center) {
                 Text(
-                    if (failed) "Connect to the internet once to start." else "Loading...",
+                    stringResource(if (failed) R.string.need_internet else R.string.loading),
                     color = MaterialTheme.colorScheme.outline
                 )
             }
-            current == null -> HomeScreen(onJoin = saveId)
-            else -> ListScreen(current, onLeave = { saveId(null) })
+            current == null -> HomeScreen(
+                hasPrevious = previousId != null,
+                onCreate = createList,
+                onScanned = joinScanned,
+                onReturn = returnToPrevious
+            )
+            else -> ListScreen(current, onLeave = { leaveList(current) })
+        }
+    }
+}
+
+@Composable
+fun LanguageSelector(color: Color, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val current = LocalConfiguration.current.locales[0].language
+    val langs = listOf("en" to "EN", "fr" to "FR", "ar" to "عربي")
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        langs.forEach { (code, label) ->
+            val selected = code == current
+            Text(
+                label,
+                color = color.copy(alpha = if (selected) 1f else 0.6f),
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { if (!selected) Lang.set(context, code) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
         }
     }
 }
@@ -170,20 +232,20 @@ fun SplashScreen() {
             )
             Spacer(Modifier.height(24.dp))
             Text(
-                "Shopping List",
+                stringResource(R.string.app_name),
                 color = Color.White,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Two people, one list",
+                stringResource(R.string.subtitle),
                 color = Color.White.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.bodyLarge
             )
         }
         Text(
-            CREDIT,
+            stringResource(R.string.credit),
             color = Color.White,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium,
@@ -197,15 +259,22 @@ fun SplashScreen() {
 }
 
 @Composable
-fun HomeScreen(onJoin: (String) -> Unit) {
+fun HomeScreen(
+    hasPrevious: Boolean,
+    onCreate: (String) -> Unit,
+    onScanned: (String) -> Unit,
+    onReturn: () -> Unit
+) {
     val context = LocalContext.current
+    val invalidMsg = stringResource(R.string.invalid_qr)
+    val scanPrompt = stringResource(R.string.scan_prompt)
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents
         if (text != null) {
             if (text.startsWith(PREFIX)) {
-                onJoin(text.removePrefix(PREFIX))
+                onScanned(text.removePrefix(PREFIX))
             } else {
-                Toast.makeText(context, "Not a valid list QR code", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, invalidMsg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -217,10 +286,16 @@ fun HomeScreen(onJoin: (String) -> Unit) {
                 .weight(1f)
                 .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))
                 .background(HeaderBrush)
-                .statusBarsPadding(),
-            contentAlignment = Alignment.Center
+                .statusBarsPadding()
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            LanguageSelector(
+                Color.White,
+                Modifier.align(Alignment.TopEnd).padding(horizontal = 8.dp, vertical = 8.dp)
+            )
+            Column(
+                Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 Image(
                     painterResource(R.drawable.logo),
                     contentDescription = null,
@@ -228,14 +303,14 @@ fun HomeScreen(onJoin: (String) -> Unit) {
                 )
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    "Shopping List",
+                    stringResource(R.string.app_name),
                     color = Color.White,
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Two people, one list",
+                    stringResource(R.string.subtitle),
                     color = Color.White.copy(alpha = 0.85f),
                     style = MaterialTheme.typography.bodyLarge
                 )
@@ -246,26 +321,46 @@ fun HomeScreen(onJoin: (String) -> Unit) {
             Modifier.fillMaxWidth().navigationBarsPadding().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Button(
-                onClick = { onJoin(UUID.randomUUID().toString()) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp)
-            ) { Text("Create a new list", style = MaterialTheme.typography.titleMedium) }
+            if (hasPrevious) {
+                Button(
+                    onClick = onReturn,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(stringResource(R.string.return_last), style = MaterialTheme.typography.titleMedium) }
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(
+                    onClick = { onCreate(UUID.randomUUID().toString()) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(stringResource(R.string.create_list), style = MaterialTheme.typography.titleMedium) }
+            } else {
+                Button(
+                    onClick = { onCreate(UUID.randomUUID().toString()) },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) { Text(stringResource(R.string.create_list), style = MaterialTheme.typography.titleMedium) }
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = {
                     scanner.launch(
                         ScanOptions()
                             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setPrompt("Scan the other person's QR code")
+                            .setCaptureActivity(PortraitCaptureActivity::class.java)
+                            .setOrientationLocked(false) // orientation is fixed by the activity itself
+                            .setPrompt(scanPrompt)
                             .setBeepEnabled(false)
                     )
                 },
                 modifier = Modifier.fillMaxWidth().height(56.dp),
                 shape = RoundedCornerShape(16.dp)
-            ) { Text("Scan a QR code", style = MaterialTheme.typography.titleMedium) }
+            ) { Text(stringResource(R.string.scan_qr), style = MaterialTheme.typography.titleMedium) }
             Spacer(Modifier.height(20.dp))
-            Text(CREDIT, color = MaterialTheme.colorScheme.outline, style = MaterialTheme.typography.bodySmall)
+            Text(
+                stringResource(R.string.credit),
+                color = MaterialTheme.colorScheme.outline,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
@@ -305,27 +400,34 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Shopping List",
+                    stringResource(R.string.app_name),
                     color = Color.White,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
                     onClick = { showQr = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                ) { Text("Share QR") }
+                ) { Text(stringResource(R.string.share_qr), maxLines = 1) }
                 TextButton(
                     onClick = { confirmLeave = true },
                     colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                ) { Text("Leave") }
+                ) { Text(stringResource(R.string.leave), maxLines = 1) }
             }
             Spacer(Modifier.height(12.dp))
-            Text(
-                if (list.isEmpty()) "Nothing here yet" else "$doneCount of ${list.size} bought",
-                color = Color.White.copy(alpha = 0.92f),
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (list.isEmpty()) stringResource(R.string.nothing_yet)
+                    else stringResource(R.string.bought_count, doneCount, list.size),
+                    color = Color.White.copy(alpha = 0.92f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                LanguageSelector(Color.White)
+            }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { if (list.isEmpty()) 0f else doneCount.toFloat() / list.size },
@@ -346,7 +448,7 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                placeholder = { Text("Add an item") },
+                placeholder = { Text(stringResource(R.string.add_item)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -361,14 +463,14 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
                 modifier = Modifier.size(56.dp),
                 shape = RoundedCornerShape(16.dp),
                 contentPadding = PaddingValues(0.dp)
-            ) { Icon(Icons.Default.Add, contentDescription = "Add") }
+            ) { Icon(Icons.Default.Add, contentDescription = stringResource(R.string.add)) }
         }
 
         // Items
         if (list.isEmpty()) {
             Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
                 Text(
-                    "Your list is empty.\nAdd your first item above.",
+                    stringResource(R.string.empty_list),
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.outline
                 )
@@ -407,7 +509,7 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
                             IconButton(onClick = { repo.delete(item.id) }) {
                                 Icon(
                                     Icons.Default.Delete,
-                                    contentDescription = "Delete",
+                                    contentDescription = stringResource(R.string.delete),
                                     tint = MaterialTheme.colorScheme.outline
                                 )
                             }
@@ -426,12 +528,14 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
             onDismissRequest = { showQr = false },
             shape = RoundedCornerShape(24.dp),
             containerColor = Color.White,
-            confirmButton = { TextButton(onClick = { showQr = false }) { Text("Close") } },
-            title = { Text("Scan this on the other phone") },
+            confirmButton = {
+                TextButton(onClick = { showQr = false }) { Text(stringResource(R.string.close)) }
+            },
+            title = { Text(stringResource(R.string.qr_title)) },
             text = {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "QR code",
+                    contentDescription = stringResource(R.string.qr_desc),
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)
                 )
             }
@@ -443,12 +547,16 @@ fun ListScreen(listId: String, onLeave: () -> Unit) {
             onDismissRequest = { confirmLeave = false },
             shape = RoundedCornerShape(24.dp),
             containerColor = Color.White,
-            title = { Text("Leave this list?") },
-            text = { Text("The list stays for the other person. You can rejoin by scanning their QR code again.") },
+            title = { Text(stringResource(R.string.leave_title)) },
+            text = { Text(stringResource(R.string.leave_msg)) },
             confirmButton = {
-                TextButton(onClick = { confirmLeave = false; onLeave() }) { Text("Leave") }
+                TextButton(onClick = { confirmLeave = false; onLeave() }) {
+                    Text(stringResource(R.string.leave))
+                }
             },
-            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { confirmLeave = false }) { Text(stringResource(R.string.cancel)) }
+            }
         )
     }
 }

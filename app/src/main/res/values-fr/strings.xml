@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Liste de courses</string>
+    <string name="subtitle">Deux personnes, une liste</string>
+    <string name="credit">Créé par Rahmonovic</string>
+    <string name="create_list">Créer une nouvelle liste</string>
+    <string name="scan_qr">Scanner un code QR</string>
+    <string name="return_last">Retourner à ma dernière liste</string>
+    <string name="scan_prompt">Scannez le code QR de l\'autre personne</string>
+    <string name="scan_hint">Dirigez la caméra vers le code QR</string>
+    <string name="invalid_qr">Code QR de liste non valide</string>
+    <string name="loading">Chargement...</string>
+    <string name="need_internet">Connectez-vous à Internet une fois pour commencer.</string>
+    <string name="share_qr">Partager QR</string>
+    <string name="leave">Quitter</string>
+    <string name="nothing_yet">Rien pour l\'instant</string>
+    <string name="bought_count">%1$d sur %2$d achetés</string>
+    <string name="add_item">Ajouter un article</string>
+    <string name="add">Ajouter</string>
+    <string name="delete">Supprimer</string>
+    <string name="empty_list">Votre liste est vide.\nAjoutez votre premier article ci-dessus.</string>
+    <string name="qr_title">Scannez ceci sur l\'autre téléphone</string>
+    <string name="qr_desc">Code QR</string>
+    <string name="close">Fermer</string>
+    <string name="leave_title">Quitter cette liste ?</string>
+    <string name="leave_msg">La liste reste disponible pour l\'autre personne. Vous pouvez y revenir depuis le premier écran, ou scanner un nouveau code QR.</string>
+    <string name="cancel">Annuler</string>
+</resources>
