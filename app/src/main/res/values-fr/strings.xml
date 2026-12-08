@@ -25,4 +25,7 @@
     <string name="leave_title">Quitter cette liste ?</string>
     <string name="leave_msg">La liste reste disponible pour l\'autre personne. Vous pouvez y revenir depuis le premier écran, ou scanner un nouveau code QR.</string>
     <string name="cancel">Annuler</string>
+    <string name="notif_channel">Nouveaux articles</string>
+    <string name="notif_one">Ajouté : %1$s</string>
+    <string name="notif_many">%1$d nouveaux articles dans la liste</string>
 </resources>

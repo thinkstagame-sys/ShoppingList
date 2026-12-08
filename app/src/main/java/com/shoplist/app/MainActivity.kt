@@ -1,13 +1,17 @@
 package com.shoplist.app
 
+import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -55,7 +59,14 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import androidx.core.content.ContextCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequest
+import androidx.work.WorkManager
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 private const val PREFIX = "shoplist://join/"
 
@@ -80,13 +91,14 @@ private val AppColors = lightColorScheme(
 data class Item(val id: String = "", val name: String = "", val done: Boolean = false)
 
 /** All reads/writes of one shared list. Firestore handles sync and offline cache. */
-class ListRepo(listId: String) {
+class ListRepo(private val context: Context, private val listId: String) {
     private val col = Firebase.firestore
         .collection("lists").document(listId).collection("items")
 
     fun observe(): Flow<List<Item>> = callbackFlow {
         val reg = col.orderBy("createdAt").addSnapshotListener { snap, _ ->
             if (snap != null) {
+                Notifier.process(context, listId, snap.documents)
                 trySend(snap.documents.map {
                     Item(it.id, it.getString("name") ?: "", it.getBoolean("done") ?: false)
                 })
@@ -96,7 +108,14 @@ class ListRepo(listId: String) {
     }
 
     fun add(name: String) {
-        col.add(mapOf("name" to name, "done" to false, "createdAt" to FieldValue.serverTimestamp()))
+        col.add(
+            mapOf(
+                "name" to name,
+                "done" to false,
+                "by" to (Firebase.auth.currentUser?.uid ?: ""),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        )
     }
 
     fun setDone(id: String, done: Boolean) {
@@ -118,6 +137,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val prefs = getSharedPreferences("shoplist", MODE_PRIVATE)
         setContent { MaterialTheme(colorScheme = AppColors) { App(prefs) } }
+        scheduleChecks()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppState.visible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AppState.visible = false
+    }
+
+    private fun scheduleChecks() {
+        val request = PeriodicWorkRequest.Builder(CheckWorker::class.java, 15, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            )
+            .build()
+        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+            "check_new_items", ExistingPeriodicWorkPolicy.KEEP, request
+        )
     }
 }
 
@@ -367,11 +408,21 @@ fun HomeScreen(
 
 @Composable
 fun ListScreen(listId: String, onLeave: () -> Unit) {
-    val repo = remember(listId) { ListRepo(listId) }
+    val appContext = LocalContext.current.applicationContext
+    val repo = remember(listId) { ListRepo(appContext, listId) }
     val list by remember(listId) { repo.observe() }.collectAsState(initial = emptyList())
     var text by remember { mutableStateOf("") }
     var showQr by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     val doneCount = list.count { it.done }
     val submit = {

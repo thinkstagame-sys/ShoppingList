@@ -25,4 +25,7 @@
     <string name="leave_title">مغادرة هذه القائمة؟</string>
     <string name="leave_msg">تبقى القائمة متاحة للشخص الآخر. يمكنك العودة إليها من الشاشة الأولى، أو مسح رمز QR جديد.</string>
     <string name="cancel">إلغاء</string>
+    <string name="notif_channel">عناصر جديدة</string>
+    <string name="notif_one">أُضيف: %1$s</string>
+    <string name="notif_many">%1$d عناصر جديدة في القائمة</string>
 </resources>

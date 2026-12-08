@@ -25,4 +25,7 @@
     <string name="leave_title">Leave this list?</string>
     <string name="leave_msg">The list stays for the other person. You can return to it from the first screen, or scan a new QR code.</string>
     <string name="cancel">Cancel</string>
+    <string name="notif_channel">New items</string>
+    <string name="notif_one">Added: %1$s</string>
+    <string name="notif_many">%1$d new items on the list</string>
 </resources>
